@@ -1,0 +1,11 @@
+BEGIN;
+
+DROP TABLE IF EXISTS ledger_entries;
+DROP TABLE IF EXISTS ledger_transactions;
+DROP TABLE IF EXISTS ledger_accounts;
+DROP TABLE IF EXISTS rewards;
+DROP TABLE IF EXISTS stock_prices;
+DROP TABLE IF EXISTS stocks;
+DROP TABLE IF EXISTS users;
+
+COMMIT;

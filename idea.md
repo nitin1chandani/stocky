@@ -21,3 +21,4 @@
 4. GET /stats/{userID} - total shares rewarded today (grouped by stock symbol), current inr value of the entire portfolio(value that got accumulated - througout the life time of a user via rewards).
 5. BONUS (not compulsion) GET /portfolio/{userID} : show holdings per stock symbol with current INR value.
 
+> Use gin for routing and logrus for logging

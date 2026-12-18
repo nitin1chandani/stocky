@@ -14,6 +14,7 @@ func NewStockRepository(db DBTX) *StockRepository {
 	return &StockRepository{db: db}
 }
 
+// GetBySymbol returns stock by symbol
 func (r *StockRepository) GetBySymbol(ctx context.Context, symbol string) (*models.Stock, error) {
 	query := `
 		SELECT id, symbol, name, created_at
@@ -36,6 +37,7 @@ func (r *StockRepository) GetBySymbol(ctx context.Context, symbol string) (*mode
 	return &stock, nil
 }
 
+// List list all stocks from stocks table
 func (r *StockRepository) List(ctx context.Context) ([]models.Stock, error) {
 	query := `
 		SELECT id, symbol, name, created_at

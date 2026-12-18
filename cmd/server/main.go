@@ -26,12 +26,12 @@ func main() {
 		logrus.WithError(err).Fatal("failed to load configuration")
 	}
 
-	log, err := logger.New(cfg.LogLevel)
+	log, err := logger.New(cfg.LogLevel, cfg.LogFormat)
 	if err != nil {
 		logrus.WithError(err).Fatal("failed to initialize logger")
 	}
 
-	log.Info("starting stocky application")
+	log.WithField("port", cfg.Port).Info("starting stocky application")
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -75,6 +75,7 @@ func main() {
 	router := handler.NewRouter(
 		rewardHandler,
 		portfolioHandler,
+		pool,
 		log,
 	)
 

@@ -11,6 +11,7 @@ type Config struct {
 	DatabaseURL string
 	Port        string
 	LogLevel    string
+	LogFormat   string
 }
 
 func Load() (*Config, error) {
@@ -20,6 +21,7 @@ func Load() (*Config, error) {
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		Port:        os.Getenv("PORT"),
 		LogLevel:    os.Getenv("LOG_LEVEL"),
+		LogFormat:   os.Getenv("LOG_FORMAT"),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -32,6 +34,10 @@ func Load() (*Config, error) {
 
 	if cfg.LogLevel == "" {
 		cfg.LogLevel = "info"
+	}
+
+	if cfg.LogFormat == "" {
+		cfg.LogFormat = "json"
 	}
 
 	return cfg, nil

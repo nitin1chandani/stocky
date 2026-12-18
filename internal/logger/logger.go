@@ -8,7 +8,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-func New(level string) (*logrus.Logger, error) {
+func New(level, format string) (*logrus.Logger, error) {
 	log := logrus.New()
 
 	logLevel, err := logrus.ParseLevel(level)
@@ -19,14 +19,24 @@ func New(level string) (*logrus.Logger, error) {
 	log.SetLevel(logLevel)
 	log.SetOutput(os.Stdout)
 
-	log.SetFormatter(&logrus.JSONFormatter{
-		TimestampFormat: time.RFC3339Nano,
-		FieldMap: logrus.FieldMap{
-			logrus.FieldKeyTime:  "timestamp",
-			logrus.FieldKeyLevel: "level",
-			logrus.FieldKeyMsg:   "message",
-		},
-	})
+	switch format {
+	case "json":
+		log.SetFormatter(&logrus.JSONFormatter{
+			TimestampFormat: time.RFC3339Nano,
+			FieldMap: logrus.FieldMap{
+				logrus.FieldKeyTime:  "timestamp",
+				logrus.FieldKeyLevel: "level",
+				logrus.FieldKeyMsg:   "message",
+			},
+		})
+	case "text":
+		log.SetFormatter(&logrus.TextFormatter{
+			TimestampFormat: time.RFC3339Nano,
+			FullTimestamp:   true,
+		})
+	default:
+		return nil, fmt.Errorf("invalid log format %q: must be json or text", format)
+	}
 
 	log.AddHook(&utcHook{})
 

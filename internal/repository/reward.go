@@ -156,6 +156,61 @@ func (r *RewardRepository) GetHoldings(
 	return holdings, rows.Err()
 }
 
+func (r *RewardRepository) GetHoldingsWithPrices(
+	ctx context.Context,
+	userID int64,
+) ([]models.HoldingWithPrice, error) {
+
+	query := `
+        WITH holdings AS (
+            SELECT stock_id, SUM(quantity) AS quantity
+            FROM rewards
+            WHERE user_id = $1
+            GROUP BY stock_id
+        )
+        SELECT
+            h.stock_id,
+            s.symbol,
+            h.quantity,
+            p.price
+        FROM holdings h
+        JOIN stocks s ON s.id = h.stock_id
+        LEFT JOIN LATERAL (
+            SELECT price
+            FROM stock_prices
+            WHERE stock_id = h.stock_id
+            ORDER BY priced_at DESC
+            LIMIT 1
+        ) p ON TRUE
+        ORDER BY s.symbol
+    `
+
+	rows, err := r.db.Query(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	holdings := make([]models.HoldingWithPrice, 0)
+
+	for rows.Next() {
+		var holding models.HoldingWithPrice
+
+		if err := rows.Scan(
+			&holding.StockID,
+			&holding.Symbol,
+			&holding.Quantity,
+			&holding.Price,
+		); err != nil {
+			return nil, err
+		}
+
+		holdings = append(holdings, holding)
+	}
+
+	return holdings, rows.Err()
+}
+
 // GetTodayHoldings this returns today's holdings - per stock and quantity with respect to it.
 func (r *RewardRepository) GetTodayHoldings(
 	ctx context.Context,

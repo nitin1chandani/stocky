@@ -7,3 +7,10 @@ type Holding struct {
 	Symbol   string
 	Quantity decimal.Decimal
 }
+
+type HoldingWithPrice struct {
+	StockID  int64
+	Symbol   string
+	Quantity decimal.Decimal
+	Price    decimal.NullDecimal
+}

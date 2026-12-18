@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+	"github.com/sirupsen/logrus"
 
 	"github.com/nitin1chandani/stocky/internal/models"
 	"github.com/nitin1chandani/stocky/internal/repository"
@@ -20,16 +21,19 @@ type PricingService struct {
 	stockRepo  *repository.StockRepository
 	priceRepo  *repository.StockPriceRepository
 	httpClient *http.Client
+	log        *logrus.Logger
 }
 
 func NewPricingService(
 	stockRepo *repository.StockRepository,
 	priceRepo *repository.StockPriceRepository,
+	log *logrus.Logger,
 ) *PricingService {
 	return &PricingService{
 		stockRepo:  stockRepo,
 		priceRepo:  priceRepo,
 		httpClient: &http.Client{Timeout: 10 * time.Second},
+		log:        log,
 	}
 }
 
@@ -40,6 +44,8 @@ func (s *PricingService) RefreshPrices(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	s.log.WithField("stocks", len(stocks)).Debug("refreshing prices")
 
 	var errs []error
 
@@ -61,6 +67,11 @@ func (s *PricingService) refreshStock(ctx context.Context, stock models.Stock) e
 		return err
 	}
 
+	if len(prices) == 0 {
+		s.log.WithField("symbol", stock.Symbol).Warn("yahoo returned no prices")
+		return nil
+	}
+
 	for _, p := range prices {
 		p.StockID = stock.ID
 
@@ -68,6 +79,15 @@ func (s *PricingService) refreshStock(ctx context.Context, stock models.Stock) e
 			return err
 		}
 	}
+
+	latest := prices[len(prices)-1]
+
+	s.log.WithFields(logrus.Fields{
+		"symbol":    stock.Symbol,
+		"points":    len(prices),
+		"latest":    latest.Price.String(),
+		"priced_at": latest.PricedAt.Format(time.RFC3339),
+	}).Debug("prices updated")
 
 	return nil
 }

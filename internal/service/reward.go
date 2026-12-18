@@ -11,8 +11,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
+	"github.com/sirupsen/logrus"
 
 	"github.com/nitin1chandani/stocky/internal/database"
+	"github.com/nitin1chandani/stocky/internal/logger"
 	"github.com/nitin1chandani/stocky/internal/models"
 	"github.com/nitin1chandani/stocky/internal/repository"
 )
@@ -21,17 +23,20 @@ type RewardService struct {
 	pool       *pgxpool.Pool
 	rewardRepo *repository.RewardRepository
 	stockRepo  *repository.StockRepository
+	log        *logrus.Logger
 }
 
 func NewRewardService(
 	pool *pgxpool.Pool,
 	rewardRepo *repository.RewardRepository,
 	stockRepo *repository.StockRepository,
+	log *logrus.Logger,
 ) *RewardService {
 	return &RewardService{
 		pool:       pool,
 		rewardRepo: rewardRepo,
 		stockRepo:  stockRepo,
+		log:        log,
 	}
 }
 
@@ -86,7 +91,17 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 	// reduce the nano sec precision to micro sec
 	input.RewardedAt = input.RewardedAt.Truncate(time.Microsecond)
 
-	var reward *models.Reward
+	log := logger.FromGoContext(ctx, s.log).WithFields(logrus.Fields{
+		"user_id":         input.UserID,
+		"symbol":          input.Symbol,
+		"idempotency_key": input.IdempotencyKey,
+	})
+
+	var (
+		reward  *models.Reward
+		cost    PurchaseCost
+		created bool
+	)
 
 	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 
@@ -121,8 +136,12 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 		if err == nil {
 			// check if reward exist but details are not matching
 			if !matchesReward(existing, input, stock.ID) {
+				log.Warn("idempotency key reused with a different payload")
 				return ErrIdempotencyConflict
 			}
+
+			log.WithField("reward_id", existing.ID).
+				Info("reward already exists for this idempotency key, returning it")
 
 			reward = existing
 			return nil
@@ -136,13 +155,14 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 		price, err := priceRepo.GetLatestPrice(ctx, stock.ID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
+				log.Warn("no price found for stock, cannot reward")
 				return ErrPriceUnavailable
 			}
 			return err
 		}
 
 		// 5. Calculate purchase cost
-		cost := CalculatePurchaseCost(input.Quantity, price.Price)
+		cost = CalculatePurchaseCost(input.Quantity, price.Price)
 
 		if cost.Total.GreaterThanOrEqual(maxLedgerAmount) {
 			return fmt.Errorf(
@@ -167,7 +187,12 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 		// 7. Record financial transaction
 		ledgerService := NewLedgerService(ledgerRepo)
 
-		return ledgerService.RecordRewardExpenses(ctx, reward.ID, cost)
+		if err := ledgerService.RecordRewardExpenses(ctx, reward.ID, cost); err != nil {
+			return err
+		}
+
+		created = true
+		return nil
 	})
 
 	if err != nil {
@@ -178,10 +203,21 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 			pgErr.Code == "23505" &&
 			pgErr.ConstraintName == "rewards_idempotency_key_key" {
 
+			log.Info("concurrent request with same idempotency key, resolving duplicate")
 			return s.resolveDuplicate(ctx, input)
 		}
 
 		return nil, err
+	}
+
+	if created {
+		log.WithFields(logrus.Fields{
+			"reward_id":  reward.ID,
+			"quantity":   reward.Quantity.String(),
+			"stock_cost": cost.StockCost.String(),
+			"fees":       cost.Total.Sub(cost.StockCost).String(),
+			"total_cost": cost.Total.String(),
+		}).Info("reward created")
 	}
 
 	return reward, nil

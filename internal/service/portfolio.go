@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/sirupsen/logrus"
 
+	"github.com/nitin1chandani/stocky/internal/logger"
 	"github.com/nitin1chandani/stocky/internal/models"
 	"github.com/nitin1chandani/stocky/internal/repository"
 	"github.com/shopspring/decimal"
@@ -16,15 +18,18 @@ import (
 type PortfolioService struct {
 	rewardRepo *repository.RewardRepository
 	userRepo   *repository.UserRepository
+	log        *logrus.Logger
 }
 
 func NewPortfolioService(
 	rewardRepo *repository.RewardRepository,
 	userRepo *repository.UserRepository,
+	log *logrus.Logger,
 ) *PortfolioService {
 	return &PortfolioService{
 		rewardRepo: rewardRepo,
 		userRepo:   userRepo,
+		log:        log,
 	}
 }
 
@@ -140,6 +145,11 @@ func (s *PortfolioService) getPortfolio(
 
 	for _, holding := range holdings {
 		if !holding.Price.Valid {
+			logger.FromGoContext(ctx, s.log).WithFields(logrus.Fields{
+				"user_id": userID,
+				"symbol":  holding.Symbol,
+			}).Warn("missing price for holding, cannot value portfolio")
+
 			return nil, fmt.Errorf(
 				"%w: %s",
 				ErrPriceUnavailable,

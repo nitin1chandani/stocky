@@ -38,6 +38,10 @@ func handleError(c *gin.Context, err error) {
 			Error("request processing failed")
 	}
 
+	if status < http.StatusInternalServerError {
+		logger.FromContext(c).WithError(err).Warn("request rejected")
+	}
+
 	c.JSON(status, gin.H{
 		"error": message,
 	})

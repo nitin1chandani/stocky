@@ -29,12 +29,15 @@ func (w *PricingWorker) Start(ctx context.Context) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 
+	w.log.WithField("interval", time.Hour.String()).Info("pricing worker started")
+
 	// Refresh immediately on startup.
 	w.refresh(ctx)
 
 	for {
 		select {
 		case <-ctx.Done():
+			w.log.Info("pricing worker stopped")
 			return
 
 		case <-ticker.C:
@@ -47,6 +50,8 @@ func (w *PricingWorker) refresh(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
+	start := time.Now()
+
 	if err := w.pricingService.RefreshPrices(ctx); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return // shutting down, not a failure
@@ -55,5 +60,6 @@ func (w *PricingWorker) refresh(ctx context.Context) {
 		return
 	}
 
-	w.log.Info("stock prices refreshed successfully")
+	w.log.WithField("took", time.Since(start).Round(time.Millisecond).String()).
+		Info("stock prices refreshed successfully")
 }

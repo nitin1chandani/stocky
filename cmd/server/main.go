@@ -31,7 +31,11 @@ func main() {
 		logrus.WithError(err).Fatal("failed to initialize logger")
 	}
 
-	log.WithField("port", cfg.Port).Info("starting stocky application")
+	log.WithFields(logrus.Fields{
+		"port":       cfg.Port,
+		"log_level":  cfg.LogLevel,
+		"log_format": cfg.LogFormat,
+	}).Info("starting stocky application")
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -56,15 +60,15 @@ func main() {
 
 	// Initialize services
 	rewardService := service.NewRewardService(
-		pool, rewardRepo, stockRepo,
+		pool, rewardRepo, stockRepo, log,
 	)
 
 	portfolioService := service.NewPortfolioService(
-		rewardRepo, userRepo,
+		rewardRepo, userRepo, log,
 	)
 
 	pricingService := service.NewPricingService(
-		stockRepo, priceRepo,
+		stockRepo, priceRepo, log,
 	)
 
 	// Initialize handlers
@@ -130,6 +134,8 @@ func main() {
 		log.WithError(err).Error("graceful shutdown failed")
 		_ = server.Close()
 	}
+
+	log.Info("http server stopped, waiting for pricing worker")
 
 	<-workerDone
 

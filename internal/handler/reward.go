@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/nitin1chandani/stocky/internal/logger"
 	"github.com/nitin1chandani/stocky/internal/service"
 )
 
@@ -24,6 +25,7 @@ func (h *RewardHandler) CreateReward(c *gin.Context) {
 	var req RewardRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
+		logger.FromContext(c).WithError(err).Debug("failed to bind reward request")
 		handleError(c, service.ErrInvalidInput)
 		return
 	}

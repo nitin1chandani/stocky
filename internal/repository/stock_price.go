@@ -14,11 +14,12 @@ func NewStockPriceRepository(db DBTX) *StockPriceRepository {
 	return &StockPriceRepository{db: db}
 }
 
-// Create creates the record for price in stock_prices table.
-func (r *StockPriceRepository) Create(ctx context.Context, price *models.StockPrice) error {
+// Upsert inserts a price, or updates it if one already exists for that stock and time.
+func (r *StockPriceRepository) Upsert(ctx context.Context, price *models.StockPrice) error {
 	query := `
 		INSERT INTO stock_prices (stock_id, price, priced_at)
 		VALUES ($1, $2, $3)
+		ON CONFLICT (stock_id, priced_at) DO UPDATE SET price = EXCLUDED.price
 		RETURNING id, created_at
 	`
 

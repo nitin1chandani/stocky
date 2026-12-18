@@ -43,6 +43,11 @@ type CreateRewardInput struct {
 	RewardedAt     time.Time
 }
 
+var (
+	maxQuantity     = decimal.New(1, 12)
+	maxLedgerAmount = decimal.New(1, 14)
+)
+
 func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInput) (*models.Reward, error) {
 
 	input.Symbol = strings.ToUpper(strings.TrimSpace(input.Symbol))
@@ -55,6 +60,20 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 		input.RewardedAt.IsZero() ||
 		input.RewardedAt.After(time.Now()) {
 		return nil, ErrInvalidInput
+	}
+
+	if input.Quantity.GreaterThanOrEqual(maxQuantity) {
+		return nil, fmt.Errorf(
+			"%w: quantity must be less than %s",
+			ErrInvalidInput, maxQuantity,
+		)
+	}
+
+	if len(input.IdempotencyKey) > 255 {
+		return nil, fmt.Errorf(
+			"%w: idempotency key exceeds 255 characters",
+			ErrInvalidInput,
+		)
 	}
 
 	if !input.Quantity.Equal(input.Quantity.Round(6)) {
@@ -124,6 +143,13 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 
 		// 5. Calculate purchase cost
 		cost := CalculatePurchaseCost(input.Quantity, price.Price)
+
+		if cost.Total.GreaterThanOrEqual(maxLedgerAmount) {
+			return fmt.Errorf(
+				"%w: reward value exceeds ledger limit",
+				ErrInvalidInput,
+			)
+		}
 
 		// 6. Create reward
 		reward = &models.Reward{

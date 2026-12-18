@@ -4,17 +4,20 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/nitin1chandani/stocky/internal/logger"
+	"github.com/sirupsen/logrus"
 )
 
 func NewRouter(
 	rewardHandler *RewardHandler,
 	portfolioHandler *PortfolioHandler,
+	log *logrus.Logger,
 ) *gin.Engine {
 
 	router := gin.New()
 
-	router.Use(gin.Logger())
-	router.Use(gin.Recovery())
+	router.Use(logger.RequestLogger(log))
+	router.Use(logger.Recovery(log))
 
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{

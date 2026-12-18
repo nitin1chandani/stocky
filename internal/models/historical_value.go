@@ -8,5 +8,5 @@ import (
 
 type HistoricalValue struct {
 	Date     time.Time
-	ValueINR decimal.Decimal
+	ValueINR decimal.NullDecimal
 }

@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/nitin1chandani/stocky/internal/models"
 )
@@ -67,6 +69,29 @@ func (r *LedgerRepository) CreateEntries(
 	ctx context.Context,
 	entries []models.LedgerEntry,
 ) error {
+	if len(entries) == 0 {
+		return nil
+	}
+
+	values := make([]string, 0, len(entries))
+	args := make([]any, 0, len(entries)*4)
+
+	for i, entry := range entries {
+		offset := i * 4
+
+		values = append(values, fmt.Sprintf(
+			"($%d, $%d, $%d, $%d)",
+			offset+1, offset+2, offset+3, offset+4,
+		))
+
+		args = append(args,
+			entry.TransactionID,
+			entry.AccountID,
+			entry.Direction,
+			entry.Amount,
+		)
+	}
+
 	query := `
 		INSERT INTO ledger_entries (
 			transaction_id,
@@ -74,28 +99,9 @@ func (r *LedgerRepository) CreateEntries(
 			direction,
 			amount
 		)
-		VALUES ($1, $2, $3, $4)
-		RETURNING id, created_at
-	`
+		VALUES ` + strings.Join(values, ", ")
 
-	for i := range entries {
-		entry := &entries[i]
+	_, err := r.db.Exec(ctx, query, args...)
+	return err
 
-		err := r.db.QueryRow(
-			ctx,
-			query,
-			entry.TransactionID,
-			entry.AccountID,
-			entry.Direction,
-			entry.Amount,
-		).Scan(
-			&entry.ID,
-			&entry.CreatedAt,
-		)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
 }

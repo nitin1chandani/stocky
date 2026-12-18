@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/nitin1chandani/stocky/internal/models"
 	"github.com/nitin1chandani/stocky/internal/repository"
@@ -48,7 +51,10 @@ func (s *LedgerService) RecordRewardExpenses(ctx context.Context, rewardID int64
 
 	for _, expense := range expenses {
 		if expense.Amount.IsNegative() {
-			return fmt.Errorf("negative expense: %s", expense.Code)
+			return fmt.Errorf(
+				"%w: negative expense %s",
+				ErrInvalidLedgerEntry, expense.Code,
+			)
 		}
 
 		if expense.Amount.IsZero() {
@@ -57,6 +63,9 @@ func (s *LedgerService) RecordRewardExpenses(ctx context.Context, rewardID int64
 
 		account, err := s.repo.GetAccountByCode(ctx, expense.Code)
 		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%w: %s", ErrLedgerAccountNotFound, expense.Code)
+			}
 			return err
 		}
 
@@ -71,11 +80,14 @@ func (s *LedgerService) RecordRewardExpenses(ctx context.Context, rewardID int64
 	}
 
 	if !cost.Total.IsPositive() || !totalDebit.Equal(cost.Total) {
-		return fmt.Errorf("unbalanced ledger transaction")
+		return ErrUnbalancedLedger
 	}
 
 	cashAccount, err := s.repo.GetAccountByCode(ctx, "COMPANY_CASH")
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: COMPANY_CASH", ErrLedgerAccountNotFound)
+		}
 		return err
 	}
 

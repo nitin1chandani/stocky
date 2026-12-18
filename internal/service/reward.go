@@ -54,11 +54,14 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 		input.IdempotencyKey == "" ||
 		input.RewardedAt.IsZero() ||
 		input.RewardedAt.After(time.Now()) {
-		return nil, fmt.Errorf("invalid reward input")
+		return nil, ErrInvalidInput
 	}
 
 	if !input.Quantity.Equal(input.Quantity.Round(6)) {
-		return nil, fmt.Errorf("quantity exceeds 6 decimal places")
+		return nil, fmt.Errorf(
+			"%w: quantity exceeds 6 decimal places",
+			ErrInvalidInput,
+		)
 	}
 
 	// reduce the nano sec precision to micro sec
@@ -76,12 +79,18 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 
 		// 1. Validate user
 		if _, err := userRepo.GetByID(ctx, input.UserID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrUserNotFound
+			}
 			return err
 		}
 
 		// 2. Resolve stock
 		stock, err := stockRepo.GetBySymbol(ctx, input.Symbol)
 		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrStockNotFound
+			}
 			return err
 		}
 
@@ -93,7 +102,7 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 		if err == nil {
 			// check if reward exist but details are not matching
 			if !matchesReward(existing, input, stock.ID) {
-				return fmt.Errorf("idempotency key conflict")
+				return ErrIdempotencyConflict
 			}
 
 			reward = existing
@@ -107,6 +116,9 @@ func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInpu
 		// 4. Fetch stock price
 		price, err := priceRepo.GetLatestPrice(ctx, stock.ID)
 		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrPriceUnavailable
+			}
 			return err
 		}
 
@@ -174,11 +186,14 @@ func (s *RewardService) resolveDuplicate(ctx context.Context, input CreateReward
 
 	stock, err := s.stockRepo.GetBySymbol(ctx, input.Symbol)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrStockNotFound
+		}
 		return nil, err
 	}
 
 	if !matchesReward(existing, input, stock.ID) {
-		return nil, fmt.Errorf("idempotency key conflict")
+		return nil, ErrIdempotencyConflict
 	}
 
 	return existing, nil
@@ -188,6 +203,10 @@ func (s *PortfolioService) GetHistoricalINR(
 	ctx context.Context,
 	userID int64,
 ) ([]models.HistoricalValue, error) {
+
+	if userID <= 0 {
+		return nil, ErrInvalidInput
+	}
 
 	return s.rewardRepo.GetHistoricalINR(ctx, userID)
 }

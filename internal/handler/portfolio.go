@@ -93,7 +93,7 @@ func (h *PortfolioHandler) GetHistoricalINR(c *gin.Context) {
 			response.History,
 			HistoricalValueResponse{
 				Date:     item.Date.Format("2006-01-02"),
-				ValueINR: item.ValueINR.Decimal,
+				ValueINR: item.ValueINR,
 			},
 		)
 	}

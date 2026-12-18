@@ -28,8 +28,8 @@ type TodayStocksResponse struct {
 }
 
 type HistoricalValueResponse struct {
-	Date     string          `json:"date"`
-	ValueINR decimal.Decimal `json:"value_inr"`
+	Date     string              `json:"date"`
+	ValueINR decimal.NullDecimal `json:"value_inr"`
 }
 
 type HistoricalINRResponse struct {

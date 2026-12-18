@@ -1,0 +1,193 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
+
+	"github.com/nitin1chandani/stocky/internal/database"
+	"github.com/nitin1chandani/stocky/internal/models"
+	"github.com/nitin1chandani/stocky/internal/repository"
+)
+
+type RewardService struct {
+	pool       *pgxpool.Pool
+	rewardRepo *repository.RewardRepository
+	stockRepo  *repository.StockRepository
+}
+
+func NewRewardService(
+	pool *pgxpool.Pool,
+	rewardRepo *repository.RewardRepository,
+	stockRepo *repository.StockRepository,
+) *RewardService {
+	return &RewardService{
+		pool:       pool,
+		rewardRepo: rewardRepo,
+		stockRepo:  stockRepo,
+	}
+}
+
+type CreateRewardInput struct {
+	UserID         int64
+	Symbol         string
+	Quantity       decimal.Decimal
+	IdempotencyKey string
+	RewardedAt     time.Time
+}
+
+func (s *RewardService) CreateReward(ctx context.Context, input CreateRewardInput) (*models.Reward, error) {
+
+	input.Symbol = strings.ToUpper(strings.TrimSpace(input.Symbol))
+	input.IdempotencyKey = strings.TrimSpace(input.IdempotencyKey)
+
+	if input.UserID <= 0 ||
+		input.Symbol == "" ||
+		!input.Quantity.IsPositive() ||
+		input.IdempotencyKey == "" ||
+		input.RewardedAt.IsZero() ||
+		input.RewardedAt.After(time.Now()) {
+		return nil, fmt.Errorf("invalid reward input")
+	}
+
+	if !input.Quantity.Equal(input.Quantity.Round(6)) {
+		return nil, fmt.Errorf("quantity exceeds 6 decimal places")
+	}
+
+	// reduce the nano sec precision to micro sec
+	input.RewardedAt = input.RewardedAt.Truncate(time.Microsecond)
+
+	var reward *models.Reward
+
+	err := database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+
+		userRepo := repository.NewUserRepository(tx)
+		stockRepo := repository.NewStockRepository(tx)
+		priceRepo := repository.NewStockPriceRepository(tx)
+		rewardRepo := repository.NewRewardRepository(tx)
+		ledgerRepo := repository.NewLedgerRepository(tx)
+
+		// 1. Validate user
+		if _, err := userRepo.GetByID(ctx, input.UserID); err != nil {
+			return err
+		}
+
+		// 2. Resolve stock
+		stock, err := stockRepo.GetBySymbol(ctx, input.Symbol)
+		if err != nil {
+			return err
+		}
+
+		// 3. Check idempotency
+		existing, err := rewardRepo.GetByIdempotencyKey(
+			ctx, input.IdempotencyKey,
+		)
+
+		if err == nil {
+			// check if reward exist but details are not matching
+			if !matchesReward(existing, input, stock.ID) {
+				return fmt.Errorf("idempotency key conflict")
+			}
+
+			reward = existing
+			return nil
+		}
+
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+
+		// 4. Fetch stock price
+		price, err := priceRepo.GetLatestPrice(ctx, stock.ID)
+		if err != nil {
+			return err
+		}
+
+		// 5. Calculate purchase cost
+		cost := CalculatePurchaseCost(input.Quantity, price.Price)
+
+		// 6. Create reward
+		reward = &models.Reward{
+			UserID:         input.UserID,
+			StockID:        stock.ID,
+			Quantity:       input.Quantity,
+			IdempotencyKey: input.IdempotencyKey,
+			RewardedAt:     input.RewardedAt,
+		}
+
+		if err := rewardRepo.Create(ctx, reward); err != nil {
+			return err
+		}
+
+		// 7. Record financial transaction
+		ledgerService := NewLedgerService(ledgerRepo)
+
+		return ledgerService.RecordRewardExpenses(ctx, reward.ID, cost)
+	})
+
+	if err != nil {
+		// Handle concurrent duplicate requests after rollback.
+		var pgErr *pgconn.PgError
+
+		if errors.As(err, &pgErr) &&
+			pgErr.Code == "23505" &&
+			pgErr.ConstraintName == "rewards_idempotency_key_key" {
+
+			return s.resolveDuplicate(ctx, input)
+		}
+
+		return nil, err
+	}
+
+	return reward, nil
+}
+
+// matchesReward validates reward details - this is used when reward already exist with same key
+// so we need to validate if details are matching or not.
+func matchesReward(
+	reward *models.Reward,
+	input CreateRewardInput,
+	stockID int64,
+) bool {
+	return reward.UserID == input.UserID &&
+		reward.StockID == stockID &&
+		reward.Quantity.Equal(input.Quantity) &&
+		reward.RewardedAt.Equal(input.RewardedAt)
+}
+
+// resolveDuplicate handles concurrent duplicate requests, which our initial idempotancy check alone cannot prevent.
+func (s *RewardService) resolveDuplicate(ctx context.Context, input CreateRewardInput) (*models.Reward, error) {
+
+	existing, err := s.rewardRepo.GetByIdempotencyKey(
+		ctx, input.IdempotencyKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	stock, err := s.stockRepo.GetBySymbol(ctx, input.Symbol)
+	if err != nil {
+		return nil, err
+	}
+
+	if !matchesReward(existing, input, stock.ID) {
+		return nil, fmt.Errorf("idempotency key conflict")
+	}
+
+	return existing, nil
+}
+
+func (s *PortfolioService) GetHistoricalINR(
+	ctx context.Context,
+	userID int64,
+) ([]models.HistoricalValue, error) {
+
+	return s.rewardRepo.GetHistoricalINR(ctx, userID)
+}

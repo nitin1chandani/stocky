@@ -14,6 +14,7 @@ func NewStockPriceRepository(db DBTX) *StockPriceRepository {
 	return &StockPriceRepository{db: db}
 }
 
+// Create creates the record for price in stock_prices table.
 func (r *StockPriceRepository) Create(ctx context.Context, price *models.StockPrice) error {
 	query := `
 		INSERT INTO stock_prices (stock_id, price, priced_at)
@@ -33,6 +34,7 @@ func (r *StockPriceRepository) Create(ctx context.Context, price *models.StockPr
 	)
 }
 
+// GetLatestPrice gets the latest price of a stock by id.
 func (r *StockPriceRepository) GetLatestPrice(ctx context.Context, stockID int64) (*models.StockPrice, error) {
 	query := `
 		SELECT id, stock_id, price, priced_at, created_at
